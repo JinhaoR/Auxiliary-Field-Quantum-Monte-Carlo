@@ -1,0 +1,12 @@
+{
+  "L": 8,
+  "U": 4.0,
+  "t": 1.0,
+  "beta": 4.0,
+  "n_slices": 40,
+  "seed": 42,
+  "thermalization": 10,
+  "measure": 20,
+  "model": "half_filled_hubbard",
+  "dtau": 0.1
+}
