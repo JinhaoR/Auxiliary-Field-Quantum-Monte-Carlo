@@ -1,5 +1,4 @@
 from __future__ import annotations
-from model import HubbardModel
 import numpy as np
 from scipy.linalg import expm
 
@@ -27,128 +26,89 @@ class MonteCarloGreen:
         self.F = model.T @ model.T
         self.F_inv = np.linalg.inv(self.F)
 
-        self.G = {}
-        for sector in model.sectors:
-            self.G[sector] = self.cyclic_green(0, sector)
+        self.G = {s: self.rebuild_green(s) for s in model.sectors}
+
+    def rebuild_green(self, sector):
+        """G just after the last field of the last slice."""
+        identity = np.eye(self.F.shape[0])
+        P = identity.copy()
+
+        for l in range(self.M):
+            P = self.F @ P
+
+            for k, x in enumerate(self.X[l]):
+                factor = self.model.factor(k, x, sector)
+                if factor is not None:
+                    a, b, v = factor
+                    P[a, :] += v * P[b, :]
+
+        return np.linalg.solve(identity + P, identity)
+
+    def advance_field(self, k, x, sector):
+        """Move G past the current local factor: G <- D G D^-1."""
+        factor = self.model.factor(k, x, sector)
+        if factor is None:
+            return
+
+        a, b, v = factor
+        G = self.G[sector]
+
+        # Left multiplication by D changes one row.
+        G[a, :] += v * G[b, :]
+
+        # Right multiplication by D^-1 changes one column.
+        inverse_change = -v / (1 + v) if a == b else -v
+        G[:, b] += inverse_change * G[:, a]
+
+    def flip(self, l, k):
+        new_x, changes, field_ratio = self.model.propose(k, self.X[l, k])
+
+        total_ratio = field_ratio
+        sector_ratios = {}
+
+        for sector, (a, b, delta) in changes.items():
+            r = self.determinant_ratio(self.G[sector], a, b, delta)
+            sector_ratios[sector] = r
+            total_ratio *= r
+
+        if np.random.random() >= min(1.0, total_ratio):
+            return False
+
+        for sector, (a, b, delta) in changes.items():
+            self.G[sector] = self.update_green(
+                self.G[sector], a, b, delta, sector_ratios[sector]
+            )
+
+        self.X[l, k] = new_x
+        return True
 
     def sweep(self):
-        """
-        Perform a single monte carlo sweep over the auxiliary field X.
-        We will propose a new configuration of the auxiliary field X, by flipping a single element of the auxiliary field X,
-        and accept or reject it based on the weight of the new configuration. 
-        The sweep function will do M x N flips. For our Green function implementation, 
-        we will visit each imaginary time slice sequentially and perform N flips for each time slice.
-        Then we will propagate the Green's function to the next time slice and repeat the process.
-        The function returns the acceptance rate of the flips.
-        """
+        accepted = 0
 
-        self.G_up = self.cyclic_green(0, 1)
-        self.G_down = self.cyclic_green(0, -1)
-
-        accepted_flips = 0
         for l in range(self.M):
-            for i in range(self.N):
-                if self.flip(l, i):
-                    accepted_flips += 1
+            for sector in self.G:
+                self.G[sector] = self.F @ self.G[sector] @ self.F_inv
 
-            # Propagate the Green's function to the next time slice
-            if l < self.M - 1:
-                self.G_up = self.propage_green(self.G_up, l + 1, 1)
-                self.G_down = self.propage_green(self.G_down, l + 1, -1)
-        return accepted_flips / (self.M * self.N)
+            for k, x in enumerate(self.X[l]):
+                for sector in self.G:
+                    self.advance_field(k, x, sector)
 
-    def flip(self, l, i):
-        """
-        Perform a single monte carlo flip over the auxiliary field X.
-        We will propose a new configuration of the auxiliary field X, by flipping a single element of the auxiliary field X,
-        and accept or reject it based on the weight of the new configuration. 
-        The flip function will do one flip.
-        """
-        s = self.X[l, i]
+                if self.flip(l, k):
+                    accepted += 1
 
-        delta_up = np.expm1(-2 * self.lam * s)
-        delta_down = np.expm1(2 * self.lam * s)
+        for sector in self.G:
+            self.G[sector] = self.rebuild_green(sector)
 
-        r_up = 1.0 + delta_up * (1.0 - self.G_up[i, i])
-        r_down = 1.0 + delta_down * (1.0 - self.G_down[i, i])
+        return accepted / self.X.size
 
-        ratio = r_up * r_down
+    def update_green(self, G, a, b, delta, ratio):
+        """Update G after accepting a change at matrix entry (a, b)."""
+        column = G[:, a]
+        row = -G[b, :]
+        row[b] += 1.0                  # row b of (I - G)
 
-        if np.random.random() < min(1, ratio):
-            # Accept the new configuration
-            self.G_up = self.update_green(self.G_up, i, delta_up, r_up)
-            self.G_down = self.update_green(self.G_down, i, delta_down, r_down)
-            self.X[l, i] = -s
+        return G - (delta / ratio) * np.outer(column, row)
 
-            return True
-        return False
-
-    def update_green(self, G, i, delta, r):
-        column = G[:, i].copy()
-
-        row = -G[i, :].copy()
-        row[i] += 1.0
-
-        return G - (delta / r) * np.outer(column, row)
-
-    def propage_green(self, G, l_next, sigma):
-        """
-        Propagate the Green's function from time slice l to l+1 for a given spin sigma.
-        """
-        v = np.exp(sigma * self.lam * self.X[l_next])
-
-        middle = self.F @ G @ self.F_inv
-        return v[:, None] * middle / v[None, :]
-
-    def cyclic_green(self, l, sigma):
-        """
-        Return the Green's function at time slice l for a given spin sigma.
-        This will be used for initialization as well as recalibration of the 
-        Green's function after a number of flips to avoid numerical instabilities.
-        It will not be used for every proposed flip.
-        """
-        P = np.eye(self.N)
-
-        order = list(range(l + 1, self.M)) + list(range(0, l + 1))
-
-        for j in order:
-            V = self.V_l_sigma(self.X, j, sigma)
-            A = V @ self.F
-            P = A @ P
-
-        return np.linalg.inv(np.eye(self.N) + P)
-
-    def determinant_ration(self, l, i, sigma):
-        G = self.cyclic_green(l, sigma)
-        s = self.X[l, i]
-        delta = np.expm1(-2 * sigma * self.lam * s)
-        return 1.0 + delta * (1.0 - G[i, i])
-
-    def T(self):
-        """
-        Return the half exponential matrix of the hopping matrix in the symmetric Trotter approximation.
-        Since the hopping matrix is non diagonal, this is non trivial. We will therefore use scipy.linalg 
-        function expm to calculate it. Since the hopping matrix is a constant matrix, we can calculate it once and store it for later use.
-        """
-        k = self.model.hopping_matrix()
-        return expm(-0.5 * self.dtau * k)
-
-    def V_l_sigma(self, X, l, sigma):
-        """
-        Return the exponential matrix of the repulsive term at imaginary time slice l after HS transformation 
-        with depedence on the Auxiliery field X. Since D_l is already diagonal, taking the exponential is simple.
-        """         
-        return np.diag(np.exp(sigma * self.lam * X[l]))  
-
-    def B_l_sigma(self, X, l, sigma):
-        V = self.V_l_sigma(X, l, sigma)
-        return self.T @ V @ self.T
-
-    def P_l_sigma(self, X, l, sigma):
-        """
-        Return the product of B matrices from 0 to l for a given spin sigma.
-        """
-        P = np.eye(self.T.shape[0])
-        for i in range(l + 1):
-            P = self.B_l_sigma(X, i, sigma) @ P
-        return P
+    def determinant_ratio(self, G, a, b, delta):
+        """Determinant ratio for a change delta at entry (a, b)."""
+        return 1.0 + delta * (float(a == b) - G[b, a])

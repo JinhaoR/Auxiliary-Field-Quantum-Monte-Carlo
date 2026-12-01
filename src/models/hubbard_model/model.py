@@ -21,9 +21,9 @@ class HubbardModel:
     and the matrices that we will use to calculate the Green's function
     and the weight of a given configuration of the auxiliary field X.
     """
-    def __init__(self, L=8, t = 1.0, U=4, dtau=0.1):
-        self.L = L
-        self.N = L * L
+    def __init__(self, lattice, t=1.0, U=4.0, dtau=0.1):
+        self.lattice = lattice
+        self.N = lattice.N
         self.t = t
         self.U = U
         self.dtau = dtau
@@ -43,16 +43,9 @@ class HubbardModel:
         """
         k = np.zeros((self.N, self.N)) 
 
-        for i in range(self.N):
-            x1 = i % self.L
-            y1 = i // self.L
-            for j in range(self.N):
-                x2 = j % self.L
-                y2 = j // self.L
-                if y1 == y2 and abs(x1 - x2) in {1, self.L-1}:
-                    k[i][j] = -self.t
-                elif x1 == x2 and abs(y1 - y2) in {1, self.L-1}:
-                    k[i][j] = -self.t
+        for i, j in self.lattice.bonds:
+            k[i, j] = -self.t
+            k[j, i] = -self.t
         return k
 
     def initial_field(self, M):
@@ -65,6 +58,19 @@ class HubbardModel:
         """
         return np.exp(sigma * self.lam * x)
 
-    def flip_delta(self, x, sigma):
-        """Fractional change V_new / V_old - 1 for a single flip x -> -x."""
-        return np.expm1(-2 * sigma * self.lam * x)
+    def factor(self, i, x, sigma):
+        """One local field factor, identity plus v at entry (i, i)."""
+        v = np.expm1(sigma * self.lam * x)
+        return i, i, v
+
+    def propose(self, i, x):
+        """Describe a flip of the field at site i, currently equal to x."""
+        new_x = -x
+        changes = {}
+
+        for sigma in self.sectors:
+            delta = np.expm1(sigma * self.lam * (new_x - x))
+            changes[sigma] = (i, i, delta)
+
+        field_weight_ratio = 1.0
+        return new_x, changes, field_weight_ratio
