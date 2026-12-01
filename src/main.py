@@ -21,7 +21,6 @@ def observe(G):
 
 run = RuntimeGreenFunction(model, M)
 run.run(thermalization=1000, measure=1000, observable=observe)
-
 print("Density:", np.mean(run.measurements["density"]))
 print("Double occupancy:", np.mean(run.measurements["double_occupancy"]))
 print("S_AF:", np.mean(run.measurements["S_AF"]))
