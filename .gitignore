@@ -1,7 +1,3 @@
 #Python virtual environment
 venv/
 .venv/
-__pycache__/
-*.egg-info/
-build/
-dist/
