@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.linalg import expm
 
 """
 Our Hubbard Model Hamiltonian contains an hopping term K and a repulsive term V. 
@@ -15,14 +16,21 @@ We will them use these matrices to construct the Green's function and the weight
 
 class HubbardModel:
     """
+    Half-filled repulsive Hubbard model on a periodic square lattice.
     This class will contain the parameters of the Hubbard model,
     and the matrices that we will use to calculate the Green's function
     and the weight of a given configuration of the auxiliary field X.
     """
-    def __init__(self, L=8, t = 1.0, U=4):
+    def __init__(self, L=8, t = 1.0, U=4, dtau=0.1):
         self.L = L
+        self.N = L * L
         self.t = t
         self.U = U
+        self.dtau = dtau
+        self.sectors = (+1, -1)  # spin up and spin down
+
+        self.T = expm(-0.5 * dtau * self.hopping_matrix())
+        self.lam = np.arccosh(np.exp(dtau * U / 2))
 
     def hopping_matrix(self):
         """
@@ -33,19 +41,30 @@ class HubbardModel:
         k is N_s, it is easiest if we enumerate the 2d lattice sites.
         We will use the enumeration i = x + yL.
         """
-        N = self.L * self.L
-        k = np.zeros((N, N), dtype=float) 
+        k = np.zeros((self.N, self.N)) 
 
-        for i in range(N):
+        for i in range(self.N):
             x1 = i % self.L
             y1 = i // self.L
-            for j in range(N):
+            for j in range(self.N):
                 x2 = j % self.L
                 y2 = j // self.L
                 if y1 == y2 and abs(x1 - x2) in {1, self.L-1}:
                     k[i][j] = -self.t
                 elif x1 == x2 and abs(y1 - y2) in {1, self.L-1}:
                     k[i][j] = -self.t
-                else:
-                    k[i][j] = 0
         return k
+
+    def initial_field(self, M):
+        """Create one initial Ising Auxiliery field value per time slice and lattice site."""
+        return np.random.choice([-1, 1], size=(M, self.N))
+
+    def field_factors(self, x, sigma):
+        """Diagonal entries of V for one time slice and electron spin. 
+        This takes a slice x = X[l] and returns V_{l, sigma} in the model.
+        """
+        return np.exp(sigma * self.lam * x)
+
+    def flip_delta(self, x, sigma):
+        """Fractional change V_new / V_old - 1 for a single flip x -> -x."""
+        return np.expm1(-2 * sigma * self.lam * x)
