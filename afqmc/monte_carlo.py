@@ -1,40 +1,33 @@
-from __future__ import annotations
 import numpy as np
-from scipy.linalg import expm
+from scipy.linalg.blas import dger, zgeru
 
-"""
-In this file we will define the monte carlo step of the auxiliary field quantum monte carlo algorithm.
-We will propose a new configuration of the auxiliary field X, by flipping a single element of the auxiliary field X,
-and accept or reject it based on the weight of the new configuration.
-"""
+from .stabilization import green_from_blocks
+
 
 class MonteCarloGreen:
-    """
-    This class will contain the same monte carlo step as the MonteCarloDeterminant class, 
-    but rather than updating with the weight calculated from the determinant,
-    we will make use of the Green function and matrix identities for small updates
-    to calculate the wight of the new configuration. This is more efficient than calculating the weight from scratch.
-    The Green function will also be updated after each accepted flips.
-    """
+    """Local field updates with periodic reconstruction of the equal-time Green matrices."""
 
-    def __init__(self, X, model, rng=None):
+    def __init__(self, X, model, rng=None, rebuild_interval=5):
         self.rng = np.random.default_rng(rng)
         self.model = model
         self.X = X
         self.M, self.N = X.shape
+        if rebuild_interval < 1:
+            raise ValueError("rebuild_interval must be positive")
+        self.groups = [range(i, min(i + rebuild_interval, self.M))
+                       for i in range(0, self.M, rebuild_interval)]
     
         # Full kinetic step for the greenfunction update
         self.F = model.T @ model.T
         self.F_inv = np.linalg.inv(self.F)
 
+        self._blocks = {}
         self.G = {s: self.rebuild_green(s) for s in model.sectors}
+        self._ger = zgeru if np.iscomplexobj(self.F) else dger
 
-    def rebuild_green(self, sector):
-        """G just after the last field of the last slice."""
-        identity = np.eye(self.F.shape[0])
-        P = identity.copy()
-
-        for l in range(self.M):
+    def block_product(self, sector, group):
+        P = np.eye(len(self.F))
+        for l in group:
             P = self.F @ P
 
             for k, x in enumerate(self.X[l]):
@@ -43,7 +36,19 @@ class MonteCarloGreen:
                     a, b, v = factor
                     P[a, :] += v * P[b, :]
 
-        return np.linalg.solve(identity + P, identity)
+        return P
+
+    def rebuild_green(self, sector):
+        """Refresh all blocks and return G at the end of the last slice."""
+        blocks = [self.block_product(sector, group) for group in self.groups]
+        self._blocks[sector] = blocks
+        return green_from_blocks(blocks)
+
+    def _checkpoint_green(self, sector, i):
+        # Only the just-visited group has changed since the preceding checkpoint.
+        blocks = self._blocks[sector]
+        blocks[i] = self.block_product(sector, self.groups[i])
+        return green_from_blocks(blocks[i+1:] + blocks[:i+1])
 
     def advance_field(self, k, x, sector):
         """Move G past the current local factor: G <- D G D^-1."""
@@ -54,12 +59,17 @@ class MonteCarloGreen:
         a, b, v = factor
         G = self.G[sector]
 
-        # Left multiplication by D changes one row.
-        G[a, :] += v * G[b, :]
+        if a == b:
+            scale = 1 + v
+            if scale == 0:
+                raise np.linalg.LinAlgError(f"Singular field factor at field {k}, sector {sector}")
+            G[a, :] *= scale
+            G[:, a] /= scale
+            return
 
-        # Right multiplication by D^-1 changes one column.
-        inverse_change = -v / (1 + v) if a == b else -v
-        G[:, b] += inverse_change * G[:, a]
+        # A shear changes one row on the left and one column on the right.
+        G[a, :] += v * G[b, :]
+        G[:, b] -= v * G[:, a]
 
     def flip(self, l, k):
         new_x, changes, field_ratio = self.model.propose(k, self.X[l, k], self.rng)
@@ -72,7 +82,11 @@ class MonteCarloGreen:
             sector_ratios[sector] = r
             total_ratio *= r
 
-        if self.rng.random() >= min(1.0, total_ratio):
+        if not np.isfinite(total_ratio) or total_ratio.imag != 0 or total_ratio.real < 0:
+            raise FloatingPointError(f"Invalid combined ratio {total_ratio} at slice {l}, field {k}")
+        if total_ratio == 0 and field_ratio != 0 and all(sector_ratios.values()):
+            raise FloatingPointError(f"Combined ratio underflow at slice {l}, field {k}")
+        if self.rng.random() >= total_ratio.real:
             return False
 
         for sector, (a, b, delta) in changes.items():
@@ -86,29 +100,36 @@ class MonteCarloGreen:
     def sweep(self):
         accepted = 0
 
-        for l in range(self.M):
-            for sector in self.G:
-                self.G[sector] = self.F @ self.G[sector] @ self.F_inv
-
-            for k, x in enumerate(self.X[l]):
+        for i, group in enumerate(self.groups):
+            for l in group:
                 for sector in self.G:
-                    self.advance_field(k, x, sector)
+                    self.G[sector] = self.F @ self.G[sector] @ self.F_inv
 
-                if self.flip(l, k):
-                    accepted += 1
+                for k, x in enumerate(self.X[l]):
+                    for sector in self.G:
+                        self.advance_field(k, x, sector)
+                    if self.flip(l, k):
+                        accepted += 1
 
-        for sector in self.G:
-            self.G[sector] = self.rebuild_green(sector)
+            for sector, propagated in self.G.items():
+                rebuilt = self._checkpoint_green(sector, i)
+                error = np.max(np.abs(propagated - rebuilt)) / max(1., np.max(np.abs(rebuilt)))
+                if not np.isfinite(error) or error > 1e-8:
+                    raise FloatingPointError(
+                        f"Green drift {error:.3g} at slice {group.stop-1}, sector {sector}; "
+                        "retry the run with a shorter rebuild_interval")
+                self.G[sector] = rebuilt
 
         return accepted / self.X.size
 
     def update_green(self, G, a, b, delta, ratio):
         """Update G after accepting a change at matrix entry (a, b)."""
-        column = G[:, a]
+        column = G[:, a].copy()
         row = -G[b, :]
         row[b] += 1.0                  # row b of (I - G)
 
-        return G - (delta / ratio) * np.outer(column, row)
+        # G is row-major. BLAS updates its transpose without an N x N temporary.
+        return self._ger(-delta / ratio, row, column, a=G.T, overwrite_a=1).T
 
     def determinant_ratio(self, G, a, b, delta):
         """Determinant ratio for a change delta at entry (a, b)."""

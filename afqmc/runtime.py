@@ -4,10 +4,10 @@ from .monte_carlo import MonteCarloGreen
 
 
 class RuntimeGreenFunction:
-    def __init__(self, model, M, seed=None):
+    def __init__(self, model, M, seed=None, rebuild_interval=5):
         rng = np.random.default_rng(seed)
         self.X = model.initial_field(M, rng)
-        self.MC = MonteCarloGreen(self.X, model, rng)
+        self.MC = MonteCarloGreen(self.X, model, rng, rebuild_interval)
         self.measurements = {}
 
         # Convert the sampler's Green matrices to the symmetric Trotter cut.

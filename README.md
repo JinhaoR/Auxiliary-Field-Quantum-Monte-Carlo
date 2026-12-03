@@ -99,4 +99,4 @@ def observe(G):
 
 Return a dictionary of named scalar or array-valued estimators. Their samples become the entries returned by `simulate()`. With the current implementation, return a fresh array on each call for array-valued observables.
 
-Numerical stabilization is still unfinished, including for the current default parameters.
+The sampler rebuilds the Green matrices with pivoted QR every five time slices and at the end of each sweep. To shorten that interval, pass, for example, `rebuild_interval=3` to `simulate()`. A negative or nonfinite combined ratio, a failed factorization, or excessive drift between propagated and rebuilt matrices stops the run. The [stabilization report](REPORT.md) gives the checks, timings, and tested parameter ranges.
