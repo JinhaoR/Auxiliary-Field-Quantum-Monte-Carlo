@@ -16,6 +16,7 @@ beta = 4.0
 
 # Simulation parameters
 M = 40
+rebuild_interval = 5  # Time slices between Green matrix rebuilds
 thermalization = 1000
 measurements = 1000
 seed = 1234
@@ -42,6 +43,7 @@ def observe(G):
 samples = simulate(
     model,
     M=M,
+    rebuild_interval=rebuild_interval,
     thermalization=thermalization,
     measurements=measurements,
     observable=observe,

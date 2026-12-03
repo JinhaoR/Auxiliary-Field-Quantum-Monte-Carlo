@@ -2,7 +2,7 @@
 
 This code uses AFQMC to sample auxiliary-field configurations and measure observables. For each configuration, the fermions contribute a determinant weight. The model provides the matrices and possible field changes, while `simulate()` runs the sampling.
 
-The current sampler requires real, nonnegative total weights.
+The sampler supports real-valued models: the kinetic half-step `T`, local factor coefficients `v`, proposal changes `delta`, and scalar field ratios must be real. Individual sector determinants may have either sign. The total configuration weight and combined Metropolis ratio must be nonnegative. Models with complex propagators are outside the supported scope, even when conjugate sectors give a real total weight.
 
 ## Running a simulation
 
@@ -20,6 +20,7 @@ from afqmc import simulate
 samples = simulate(
     model,
     M=40,
+    rebuild_interval=5,
     thermalization=1000,
     measurements=1000,
     observable=observe,

@@ -6,8 +6,10 @@ import numpy as np
 class Model(ABC):
     """A model expressed through local auxiliary-field factors.
 
-    T is the kinetic half-step, shared by all sectors.
-    Each sector contributes one fermion determinant.
+    The supported models have a real kinetic half-step T shared by all sectors,
+    real local factors and real proposal changes. Each sector contributes one
+    determinant. The combined weight including the scalar field weight must
+    be nonnegative. Individual sector determinants may have either sign.
     """
 
     T: np.ndarray

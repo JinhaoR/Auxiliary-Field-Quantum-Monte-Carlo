@@ -48,6 +48,8 @@ class MonteCarloGreen:
         # Only the just-visited group has changed since the preceding checkpoint.
         blocks = self._blocks[sector]
         blocks[i] = self.block_product(sector, self.groups[i])
+        # At the cut after group i, the next group acts first. Wrap around the
+        # time axis so that group i acts last in the ordered product.
         return green_from_blocks(blocks[i+1:] + blocks[:i+1])
 
     def advance_field(self, k, x, sector):
@@ -128,7 +130,8 @@ class MonteCarloGreen:
         row = -G[b, :]
         row[b] += 1.0                  # row b of (I - G)
 
-        # G is row-major. BLAS updates its transpose without an N x N temporary.
+        # G.T gives BLAS a column-major view. Updating it with outer(row, column)
+        # applies outer(column, row) to G. Copying the column avoids aliasing G.
         return self._ger(-delta / ratio, row, column, a=G.T, overwrite_a=1).T
 
     def determinant_ratio(self, G, a, b, delta):

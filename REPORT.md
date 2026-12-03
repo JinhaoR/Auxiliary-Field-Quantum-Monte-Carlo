@@ -29,7 +29,7 @@ The reference builds a block-cyclic linear system from products of at most three
 
 For $U=0,L=4,\beta=4$, the measured matrix agreed with the analytic Fermi function of the hopping matrix to $1.89\times10^{-15}$. Repeated seeded interacting runs produced identical arrays. Separate checks exercised two negative sector ratios, zero weight, invalid total ratios and a deliberately corrupted propagated matrix.
 
-The full default example completed 1,000 thermalization and 1,000 measurement sweeps. The saved arrays reloaded with all entries finite, including the $1000\times64\times64$ spin correlations. Mean density was 1.000000, double occupancy **0.135342** and $S_{\rm AF}=0.816233$. The estimated sampling error on double occupancy was 0.000366 from 20 contiguous batches of 50. The old tracked run gave −14.16034. I ran the new example in a temporary output directory to preserve that comparison.
+The full default example completed 1,000 thermalization and 1,000 measurement sweeps. The saved arrays reloaded with all entries finite, including the $1000\times64\times64$ spin correlations. Mean density was 1.000000, double occupancy **0.135342** and $S_{\rm AF}=0.816233$. The estimated sampling error on double occupancy was 0.000366 from 20 contiguous batches of 50. The previous output at commit `5459730` gave −14.16034.
 
 ## Runtime and recommendation
 
@@ -46,4 +46,4 @@ In the uncached profile, group construction took 0.566 s of 1.168 s including it
 
 I recommend bringing the QR solve, periodic drift check, combined-ratio check and both measured optimizations into main together. Keep the independent checks for changes to the sampler. The default audit samples 21 of 2,560 proposals per sweep, and the cold test covers only three sweeps. The checkpoint comparison is a diagnostic rather than a bound on every intermediate probability. Very ill-conditioned individual slices or extremely large scales can exceed double precision. The QR work per sweep grows quadratically with the number of slice groups at fixed lattice size; cached left and right factorizations would be worth benchmarking for substantially longer imaginary times.
 
-From the repository root, run `python -B -m analysis.check_stability` and `python -B -m analysis.benchmark`. Both use Git to read the reviewed sampler at its pinned revision. The tracked `data/hubbard.npz` contains the old unstable run. Running `python -m runs.hubbard` regenerates it.
+From the repository root, run `python -B -m analysis.check_stability` and `python -B -m analysis.benchmark`. Both use Git to read the reviewed sampler at its pinned revision. The tracked `data/hubbard.npz` contains the stabilized example with seed 1234 and a five-slice rebuild interval. Running `python -m runs.hubbard` regenerates it.
