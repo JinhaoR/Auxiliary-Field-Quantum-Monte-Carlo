@@ -17,7 +17,8 @@ class MonteCarloGreen:
     The Green function will also be updated after each accepted flips.
     """
 
-    def __init__(self, X, model):
+    def __init__(self, X, model, rng=None):
+        self.rng = np.random.default_rng(rng)
         self.model = model
         self.X = X
         self.M, self.N = X.shape
@@ -61,7 +62,7 @@ class MonteCarloGreen:
         G[:, b] += inverse_change * G[:, a]
 
     def flip(self, l, k):
-        new_x, changes, field_ratio = self.model.propose(k, self.X[l, k])
+        new_x, changes, field_ratio = self.model.propose(k, self.X[l, k], self.rng)
 
         total_ratio = field_ratio
         sector_ratios = {}
@@ -71,7 +72,7 @@ class MonteCarloGreen:
             sector_ratios[sector] = r
             total_ratio *= r
 
-        if np.random.random() >= min(1.0, total_ratio):
+        if self.rng.random() >= min(1.0, total_ratio):
             return False
 
         for sector, (a, b, delta) in changes.items():

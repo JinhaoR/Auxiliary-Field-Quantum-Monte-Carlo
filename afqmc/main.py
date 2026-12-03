@@ -1,9 +1,9 @@
 import numpy as np
 
-from lattice import SquareLattice
+from afqmc.lattice import SquareLattice
 from models.hubbard_model.model import HubbardModel
 from models.hubbard_model.observable import hubbard_observables
-from runtime import RuntimeGreenFunction
+from afqmc.runtime import RuntimeGreenFunction
 
 L = 8
 beta = 4.0

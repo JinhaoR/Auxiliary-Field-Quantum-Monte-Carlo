@@ -46,9 +46,9 @@ The model defines how a field acts on the fermions. `MonteCarloGreen` handles pr
 |---|---|
 | `model.T` | The single-particle kinetic half-step from step 4. |
 | `model.sectors` | The labels of the independent blocks. The Hubbard model uses `(+1, -1)` for spin up and spin down. |
-| `model.initial_field(M)` | The starting array `X`, with one row per time slice and one column per field. For Hubbard there is one field per site. The column order sets the order in which the sampler visits the factors. |
+| `model.initial_field(M, rng)` | The starting array `X`, with one row per time slice and one column per field. For Hubbard there is one field per site. The column order sets the order in which the sampler visits the factors. |
 | `model.factor(k, x, sector)` | The local factor for field number `k` at its current value `x`. Return `(a, b, v)` to start from the identity and add `v` at row `a`, column `b`. Return `None` if the factor is the identity in this sector. |
-| `model.propose(k, x)` | Return `new_x, changes, field_ratio`. `changes` maps each affected sector to `(a, b, delta)`. `field_ratio` is the new scalar field weight divided by the old one. For an asymmetric proposal, also include the reverse-to-forward proposal probability ratio here. |
+| `model.propose(k, x, rng)` | Return `new_x, changes, field_ratio`. `changes` maps each affected sector to `(a, b, delta)`. `field_ratio` is the new scalar field weight divided by the old one. For an asymmetric proposal, also include the reverse-to-forward proposal probability ratio here. |
 
 The distinction between `factor()` and `propose()` is easiest to see for one Hubbard field. Suppose the field at site `i` has value $x$ and electron spin $\sigma$ sees a diagonal factor $e^{\sigma\lambda x}$.
 
@@ -68,13 +68,13 @@ def observe(G):
     return {"density": (n_up + n_down).mean()}
 ```
 
-Each call adds one sample to `run.measurements["density"]`. An observable can also return an array, such as a site-by-site spin correlation matrix. If it needs extra information, such as the checkerboard signs for the antiferromagnetic structure factor, set that up once in `main.py` and pass it through the measurement function.
+Each call adds one sample to `run.measurements["density"]`. An observable can also return an array, such as a site-by-site spin correlation matrix. If it needs extra information, such as the checkerboard signs for the antiferromagnetic structure factor, set that up once in `runs/hubbard.py` and pass it through the measurement function.
 
 ## How the files fit together
 
 ```mermaid
 flowchart TD
-    Main["main.py"] -->|chooses lattice and parameters| Model["model.py"]
+    Main["runs/hubbard.py"] -->|chooses lattice and parameters| Model["model.py"]
     Main -->|starts run| Runtime["runtime.py"]
     Runtime -->|requests initial field| Model
     Runtime -->|runs sweeps| MC["monte_carlo.py"]
@@ -84,6 +84,6 @@ flowchart TD
     Obs -->|named measurements| Runtime
 ```
 
-The [Hubbard model](src/models/hubbard_model/model.py), its [observables](src/models/hubbard_model/observable.py), and the [run script](src/main.py) give a complete example.
+The [Hubbard model](models/hubbard_model/model.py), its [observables](models/hubbard_model/observable.py), and the [run script](runs/hubbard.py) give a complete example. From the repository root, run `python -m runs.hubbard`. The script saves the measurement arrays in `data/hubbard.npz`, readable with `numpy.load`.
 
 The current sampler rebuilds $G$ from the full matrix product after each sweep. At larger $\beta$, that product can lose numerical precision. Stabilizing the rebuild is still open.

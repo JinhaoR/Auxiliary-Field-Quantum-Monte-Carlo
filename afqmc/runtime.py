@@ -1,12 +1,13 @@
 import numpy as np
 
-from monte_carlo import MonteCarloGreen
+from .monte_carlo import MonteCarloGreen
 
 
 class RuntimeGreenFunction:
-    def __init__(self, model, M):
-        self.X = model.initial_field(M)
-        self.MC = MonteCarloGreen(self.X, model)
+    def __init__(self, model, M, seed=None):
+        rng = np.random.default_rng(seed)
+        self.X = model.initial_field(M, rng)
+        self.MC = MonteCarloGreen(self.X, model, rng)
         self.measurements = {}
 
         # Convert the sampler's Green matrices to the symmetric Trotter cut.

@@ -1,6 +1,8 @@
 import numpy as np
 from scipy.linalg import expm
 
+from afqmc.model import Model
+
 """
 Our Hubbard Model Hamiltonian contains an hopping term K and a repulsive term V. 
 The repulsive term after HS transformation will give rise to a diagonal matrix dependent
@@ -14,7 +16,7 @@ product of the half exponential of the hopping matrix and the exponential of the
 We will them use these matrices to construct the Green's function and the weight of a given configuration of the auxiliary field X.
 """
 
-class HubbardModel:
+class HubbardModel(Model):
     """
     Half-filled repulsive Hubbard model on a periodic square lattice.
     This class will contain the parameters of the Hubbard model,
@@ -48,9 +50,9 @@ class HubbardModel:
             k[j, i] = -self.t
         return k
 
-    def initial_field(self, M):
+    def initial_field(self, M, rng):
         """Create one initial Ising Auxiliery field value per time slice and lattice site."""
-        return np.random.choice([-1, 1], size=(M, self.N))
+        return rng.choice([-1, 1], size=(M, self.N))
 
     def field_factors(self, x, sigma):
         """Diagonal entries of V for one time slice and electron spin. 
@@ -63,7 +65,7 @@ class HubbardModel:
         v = np.expm1(sigma * self.lam * x)
         return i, i, v
 
-    def propose(self, i, x):
+    def propose(self, i, x, rng):
         """Describe a flip of the field at site i, currently equal to x."""
         new_x = -x
         changes = {}
